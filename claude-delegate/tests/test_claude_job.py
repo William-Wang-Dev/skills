@@ -273,7 +273,9 @@ class TestTask(Base):
     def test_task_requires_git_workdir(self):
         plain = os.path.join(self.tmp, "plain")
         os.makedirs(plain)
-        p = self.run_job("task", "--workdir", plain, "--prompt", "x")
+        # $TMPDIR itself may live inside some git repo; stop git discovery at the test dir.
+        p = self.run_job("task", "--workdir", plain, "--prompt", "x",
+                         env={"GIT_CEILING_DIRECTORIES": self.tmp})
         self.assertEqual(p.returncode, 3)
         self.assertEqual(self.fake_calls(), [])
 
