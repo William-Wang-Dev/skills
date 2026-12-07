@@ -1,0 +1,65 @@
+---
+name: claude-delegate
+description: Run external Claude Code CLI (`claude -p`) safely as a helper from `agy` or another agent. Use when you want Claude's second opinion, code/design review, web-backed research (`ask`, read-only with WebSearch/WebFetch), or careful scoped edits inside a single git folder (`task`), while keeping all changes uncommitted for your own diff review. Not for small tasks you can do yourself or inside network-isolated sandboxes.
+---
+
+# claude-delegate
+
+All commands go through `scripts/claude_job.py`. Below, `J` means `python3 <this skill dir>/scripts/claude_job.py`. Add `--json` for structured output.
+
+## When to use / not use
+
+- **Use `ask`** for a second opinion, blind review, architecture check, or research requiring `WebSearch` / `WebFetch`. Read-only; runs in a throwaway temp directory.
+- **Use `task`** for careful, self-contained edits inside one existing git work tree (`--workdir`). Claude edits files; you review the diff and own any commits.
+- **Do not use** for trivial lookups/edits you can do faster yourself, when you need `Bash`/test execution by the helper (Claude has no Bash tool here), or inside a sandboxed/offline job.
+
+## `ask` (read-only opinion, review, research)
+
+```sh
+J ask --prompt "SQLite vs DuckDB for local analytics? Verdict first, max 5 bullets."
+J ask --prompt-file /tmp/review.md --context-dir ./src --model opus --json
+J ask --prompt "Follow-up: check edge cases." --session <session_id>
+```
+
+- Flags: `--prompt TEXT` or `--prompt-file FILE` (one required; sent on STDIN, never argv), `--model` (`sonnet` default, `opus`, `haiku`, or full model id), `--context-dir DIR` (repeatable, passed as `--add-dir`), `--web` (keep web tools enabled when `--context-dir` is set), `--session ID` (passed as `--resume ID`), `--timeout SEC` (default `600`), `--json`.
+- Tools: without `--context-dir`, tools are `Read,Grep,Glob,WebSearch,WebFetch`. With `--context-dir`, web tools are dropped (`Read,Grep,Glob` only) so untrusted fetched content cannot exfiltrate private context files; pass `--web` to opt back in. Every `--context-dir` is snapshotted (path, size, mtime, SHA-256) before and after; any change exits `2` (`context_changed`).
+- Write a self-contained prompt: external Claude sees nothing of your conversation.
+
+## `task` (scoped edits in one git work tree)
+
+```sh
+J task --workdir ./repo --prompt-file /tmp/task.md --json
+J task --workdir ./repo --prompt "Fix edge case in parser.py" --model sonnet --timeout 300 --json
+```
+
+- Flags: `--workdir DIR` (**required**; must be inside a git work tree, else refused with exit `3`), plus `--prompt` / `--prompt-file`, `--model`, `--session`, `--timeout`, `--json`.
+- Tools are pinned to `Read,Grep,Glob,Edit,Write` with `--permission-mode acceptEdits` and `cwd` set to `--workdir`.
+- **Reviewer duty:** Claude never commits (if `HEAD` moves, `state` becomes `failed`). Inspect `changed_files` and run `git diff` + tests yourself before accepting or committing anything. Pre-existing dirty files are excluded from `changed_files`.
+
+## `--json` fields and exit codes
+
+With `--json`, every outcome (including errors and refusals) prints one JSON object on stdout:
+
+- Common fields: `state`, `answer`, `session_id`, `model`, `duration_s`, `cost_usd`, `depth`, `reason`
+- `task` also includes: `changed_files` (paths relative to `--workdir` whose `git status --porcelain` state or content hash changed)
+- Without `--json`, only the answer is printed to stdout on success; errors go to stderr.
+
+| Exit | `state` | Meaning |
+|---|---|---|
+| `0` | `ok` | Non-empty answer returned (`HEAD` unchanged for `task`) |
+| `1` | `failed` / `timeout` | CLI error, non-zero exit, `is_error`, empty/denied result, moved `HEAD`, or `--timeout` hit |
+| `2` | `context_changed` | A `--context-dir` changed during read-only `ask` (treat as alarm) |
+| `3` | `refused` | `DELEGATION_DEPTH >= 2`, or `task --workdir` is not inside a git work tree |
+
+## Safety & audit
+
+- **No Bash / no permission bypass:** never passes `--dangerously-skip-permissions` or `bypassPermissions`.
+- **Loop guard:** reads `DELEGATION_DEPTH` (default `0`). Refuses at `>= 2` (exit `3`) without calling `claude`; otherwise invokes `claude` with `DELEGATION_DEPTH=<depth+1>`.
+- **Timeout:** kills `claude` and its entire process group at `--timeout` seconds.
+- **Audit log:** appends one JSONL line per call (including refusals) to `$CLAUDE_DELEGATE_LOG` (default `~/.local/state/claude-delegate/calls.jsonl`) with `ts`, `mode`, `model`, `prompt_sha256`, `prompt_len`, `state`, `exit`, `session_id`, `duration_s`, `cost_usd`, `depth` (+ `workdir`, `changed_files` for `task`). Never logs prompt or answer text.
+
+## Limits & installation
+
+- Requires a logged-in `claude` binary on `PATH` (or `$CLAUDE_BIN`) and **network access**. It will **not** work inside an `agy-delegate` fenced/sandboxed job because that terminal has no network.
+- Install for `agy`: `ln -s <repo>/claude-delegate ~/.gemini/config/skills/claude-delegate`
+- Install for Claude Code: `ln -s <repo>/claude-delegate ~/.claude/skills/claude-delegate`
