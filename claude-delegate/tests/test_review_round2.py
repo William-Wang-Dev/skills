@@ -63,3 +63,26 @@ class TestSize(Base):
 if __name__ == "__main__":
     import unittest
     unittest.main()
+
+
+import unittest  # noqa: E402
+
+
+class TestTeamMode(unittest.TestCase):
+    """--team (ww 2026-12-14): helper may use its own native subagents; default stays solo."""
+    def _argv(self, *args):
+        import json, os, subprocess, sys, tempfile
+        here = os.path.dirname(os.path.abspath(__file__)); tmp = tempfile.mkdtemp()
+        log = os.path.join(tmp, "c.jsonl")
+        env = {k: v for k, v in os.environ.items() if k != "DELEGATION_DEPTH"}
+        env.update({"CLAUDE_BIN": os.path.join(here, "fake_claude.py"), "FAKE_CLAUDE_LOG": log, "CLAUDE_DELEGATE_LOG": os.path.join(tmp, "a.jsonl")})
+        p = subprocess.run([sys.executable, os.path.join(os.path.dirname(here), "scripts", "claude_job.py"), *args], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        argv = json.loads(open(log).readline())["argv"]
+        return argv[argv.index("--tools") + 1].split(",")
+
+    def test_default_has_no_agent_tool(self):
+        self.assertNotIn("Agent", self._argv("ask", "--prompt", "q"))
+
+    def test_team_adds_agent_tool(self):
+        self.assertIn("Agent", self._argv("ask", "--prompt", "q", "--team"))

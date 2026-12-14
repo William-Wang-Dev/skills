@@ -21,7 +21,7 @@ J ask --prompt-file /tmp/review.md --context-dir ./src --effort high --json
 J ask --prompt "Follow-up: check edge cases." --session <session_id>
 ```
 
-- Flags: `--prompt TEXT` or `--prompt-file FILE` (exactly one; sent on STDIN), `--model` (default `gpt-6.3-astra`), `--effort` (`low`, `medium` default, `high`, `xhigh`, `max`, `ultra`, `persistent`), `--context-dir DIR` (repeatable, `--add-dir`), `--web`, `--session ID` (`codex exec resume`), `--timeout SEC` (default 900), `--json`.
+- Flags: `--prompt TEXT` or `--prompt-file FILE` (exactly one; sent on STDIN), `--model` (default `gpt-6.3-astra`), `--effort` (`low`, `medium` default, `high`, `xhigh`, `max`, `ultra`, `persistent`), `--context-dir DIR` (repeatable, `--add-dir`), `--web`, `--session ID` (`codex exec resume`), `--timeout SEC` (default 900), `--json`, `--team` (see below).
 - Web: live web search is on without `--context-dir`, and off with it unless you pass `--web`. Context dirs are hashed before and after; any change exits `2`.
 - Note: Codex's read-only sandbox can still *read* any file the user can read. Don't put secrets in the prompt, and keep `--web` off when private context matters.
 - Prompts must be self-contained: Codex sees nothing of your conversation.
@@ -37,6 +37,15 @@ J task --workdir ./repo --prompt-file /tmp/task.md --effort high --json
 - `--workdir` is required and must be inside a git work tree (else exit `3`). Sandbox `workspace-write`, cwd = workdir, no network.
 - **Reviewer duty:** Codex never commits (if `HEAD` moves, `state` = `failed`). Read `changed_files`, run `git diff` and the tests yourself before accepting.
 
+## Two hiring styles: individual vs whole job
+
+| Style | Flag | Codex does |
+|---|---|---|
+| **Individual** (default) | none | Works alone on one bounded question or edit. |
+| **Whole job / team** | `--team` | May split the job across its own native sub-agents (`multi_agent_v2`), then returns one result. Works with `ask` and `task`. Costs more quota; use it for broad work with independent parts. |
+
+`--team` keeps Codex's own multi-agent ability; it does not let Codex hire Claude or agy (see the one-hop rule).
+
 ## Output and exit codes
 
 `--json` prints one object: `state`, `answer`, `session_id`, `model`, `effort`, `duration_s`, `usage` (tokens), `depth`, `reason`; `task` adds `changed_files`.
@@ -50,7 +59,7 @@ J task --workdir ./repo --prompt-file /tmp/task.md --effort high --json
 
 ## Safety
 
-- **One-hop rule** (shared with `claude-delegate` and `agy-delegate`): only a top-level agent (`DELEGATION_DEPTH` unset/0) may hire. The child runs with `DELEGATION_DEPTH=1`, so it cannot hire anyone. No loops, no chains.
+- **One-hop rule** (shared with `claude-delegate` and `agy-delegate`): only a top-level agent (`DELEGATION_DEPTH` unset/0) may hire **another CLI**. The child runs with `DELEGATION_DEPTH=1`, so it can't hire Claude or agy. Its own native sub-agents (`--team`) are allowed: they are part of the hired helper, not a new hire.
 - Never passes `--dangerously-bypass-approvals-and-sandbox`, `danger-full-access`, `--trust`, or `--approve-for-me`.
 - Kills the whole process group at `--timeout`.
 - Audit: one JSONL line per call (refusals included) in `$CODEX_DELEGATE_LOG` (default `~/.local/state/codex-delegate/calls.jsonl`): hashes and lengths only, never prompt or answer text.
@@ -70,8 +79,9 @@ The skill counts as working only when **all** of these pass. Rerun after any cha
 | A7 | Audit | one new line per call; no prompt text in the log |
 | A8 | Claude → Codex | top-level `claude -p` uses this skill and returns `state=ok` with the expected token |
 | A9 | agy → Codex | top-level `agy -p` uses this skill and returns `state=ok` with the expected token |
+| A10 | Team mode (`ask --team`) | Codex spawns a native sub-agent; answer contains `KITE-OK` |
 
-Run A2–A9 with `bash codex-delegate/tests/acceptance.sh` (prints `PASS`/`FAIL` per check and exits non-zero on any failure; uses real quota, about 2–6 minutes).
+Run A2–A10 with `bash codex-delegate/tests/acceptance.sh` (prints `PASS`/`FAIL` per check and exits non-zero on any failure; uses real quota, about 2–6 minutes).
 
 ## Install
 

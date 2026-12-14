@@ -41,6 +41,7 @@ from pathlib import Path
 ASK_LOCAL_TOOLS = "Read,Grep,Glob"
 ASK_WEB_TOOLS = "Read,Grep,Glob,WebSearch,WebFetch"
 TASK_TOOLS = "Read,Grep,Glob,Edit,Write"
+TEAM_TOOL = "Agent"  # Claude Code native subagent tool; added with --team
 DEFAULT_MODEL = "sonnet"
 DEFAULT_TIMEOUT = 600
 MAX_DEPTH = 1  # one hop: a hired helper (depth >= 1) may not delegate
@@ -337,6 +338,8 @@ def cmd_ask(args):
 
     # Restrict web tools whenever local context is shared unless --web is explicitly enabled.
     tools = ASK_WEB_TOOLS if (args.web or not ctxs) else ASK_LOCAL_TOOLS
+    if args.team:
+        tools += "," + TEAM_TOOL
     cmd = build_claude_cmd(binary, args.model, tools, session=args.session, context_dirs=ctxs)
     before = {c: snapshot_dir(c) for c in ctxs}
     temp_cwd = tempfile.mkdtemp(prefix="claude-ask-")
@@ -375,7 +378,8 @@ def cmd_task(args):
 
     head_before = git_head(workdir_str)
     status_before = git_status_map(workdir_str, repo_root)
-    cmd = build_claude_cmd(binary, args.model, TASK_TOOLS, session=args.session, permission_mode="acceptEdits")
+    tools = TASK_TOOLS + ("," + TEAM_TOOL if args.team else "")
+    cmd = build_claude_cmd(binary, args.model, tools, session=args.session, permission_mode="acceptEdits")
     rc, stdout, stderr, timed_out = run_claude(cmd, workdir_str, prompt, args.timeout, depth)
 
     head_after = git_head(workdir_str)
@@ -398,6 +402,7 @@ def add_common_args(parser):
     parser.add_argument("--session", help="resume an earlier claude session id")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="timeout in seconds (default: %d)" % DEFAULT_TIMEOUT)
     parser.add_argument("--json", action="store_true", help="print machine-readable JSON output")
+    parser.add_argument("--team", action="store_true", help="let claude use its own native subagents (Agent tool) for a whole job")
 
 
 def build_parser():

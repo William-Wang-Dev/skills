@@ -35,7 +35,14 @@ Go up a level only for a concrete reason (time, parallelism, independence, stake
 - `high` / `xhigh`: hard reviews, debugging, cabinet seat (default `high`).
 - `max` / `ultra`: hardest questions only; slow. `persistent`: long autonomous work, rarely.
 
-**One-hop rule.** Only a top-level agent hires helpers. A hired helper (`DELEGATION_DEPTH >= 1`) must not delegate; all three delegate scripts refuse it. This applies equally when Claude, agy or Codex is the top-level agent.
+**Hire an individual, or hand over the whole job.**
+
+| Style | Use when | Claude | agy | Codex |
+|---|---|---|---|---|
+| Individual | One bounded question, review or edit | `claude-delegate` (default) | `agy-delegate ask` / single `start` | `codex-delegate` (default) |
+| Whole job (helper runs its own team) | Broad work with independent parts; you want one owner to plan and split it | `claude-delegate --team` (native subagents) | `agy-delegate start` as swarm (`/swarm`) | `codex-delegate --team` (native sub-agents) |
+
+**One-hop rule.** Only a top-level agent hires **another CLI**. A hired helper (`DELEGATION_DEPTH >= 1`) can't hire a different CLI; all three delegate scripts refuse it. Its own native team (Claude subagents, agy swarm, Codex sub-agents) is allowed, because that team is part of the one hired helper. This applies equally when Claude, agy or Codex is the top-level agent.
 
 **Mix model families.** For a second opinion, a review, or a cabinet, use a different family from the one that did the work. A model reviewing its own family's output shares its blind spots.
 **Done when:** every helper has a named model and a reason.

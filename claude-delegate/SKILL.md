@@ -36,6 +36,12 @@ J task --workdir ./repo --prompt "Fix edge case in parser.py" --model sonnet --t
 - Tools are pinned to `Read,Grep,Glob,Edit,Write` with `--permission-mode acceptEdits` and `cwd` set to `--workdir`.
 - **Reviewer duty:** Claude never commits (if `HEAD` moves, `state` becomes `failed`). Inspect `changed_files` and run `git diff` + tests yourself before accepting or committing anything. Pre-existing dirty files are excluded from `changed_files`.
 
+## Individual vs whole job (`--team`)
+
+- Default (**individual**): Claude works alone with the pinned tools.
+- `--team` (**whole job**): also gives Claude its native `Agent` tool, so it can split the work across its own subagents. Works with `ask` and `task`. Costs more; use it for broad jobs with independent parts.
+- `--team` keeps Claude's native team ability; it never lets the helper hire agy or Codex (one-hop rule).
+
 ## `--json` fields and exit codes
 
 With `--json`, every outcome (including errors and refusals) prints one JSON object on stdout:
@@ -54,7 +60,7 @@ With `--json`, every outcome (including errors and refusals) prints one JSON obj
 ## Safety & audit
 
 - **No Bash / no permission bypass:** never passes `--dangerously-skip-permissions` or `bypassPermissions`.
-- **Loop guard:** reads `DELEGATION_DEPTH` (default `0`). Refuses at `>= 1` (exit `3`) without calling `claude`; otherwise invokes `claude` with `DELEGATION_DEPTH=1`. One-hop rule shared with `codex-delegate` and `agy-delegate`: only a top-level agent hires; a hired helper never delegates.
+- **Loop guard:** reads `DELEGATION_DEPTH` (default `0`). Refuses at `>= 1` (exit `3`) without calling `claude`; otherwise invokes `claude` with `DELEGATION_DEPTH=1`. One-hop rule shared with `codex-delegate` and `agy-delegate`: only a top-level agent hires another CLI; a hired helper never hires one. Its own native subagents (`--team`) are allowed.
 - **Timeout:** kills `claude` and its entire process group at `--timeout` seconds.
 - **Audit log:** appends one JSONL line per call (including refusals) to `$CLAUDE_DELEGATE_LOG` (default `~/.local/state/claude-delegate/calls.jsonl`) with `ts`, `mode`, `model`, `prompt_sha256`, `prompt_len`, `state`, `exit`, `session_id`, `duration_s`, `cost_usd`, `depth` (+ `workdir`, `changed_files` for `task`). Never logs prompt or answer text.
 

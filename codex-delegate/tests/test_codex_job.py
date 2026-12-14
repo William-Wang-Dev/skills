@@ -106,6 +106,14 @@ class TestAsk(Base):
         self.assertEqual(self.run_job("ask", "--prompt", "  ").returncode, 1)
 
 
+class TestTeam(Base):
+    def test_team_flag_enables_native_multi_agent_only_when_asked(self):
+        self.run_job("ask", "--prompt", "q"); self.run_job("ask", "--prompt", "q", "--team")
+        solo, team = (c["argv"] for c in self.calls_list())
+        self.assertNotIn("multi_agent_v2", solo)
+        i = team.index("--enable"); self.assertEqual(team[i + 1], "multi_agent_v2"); self.assertLess(i, team.index("exec"))
+
+
 class TestTask(Base):
     def test_changed_files_and_sandbox(self):
         d = self.git_repo(); open(os.path.join(d, "dirty.txt"), "w").write("pre\n")

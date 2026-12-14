@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Live acceptance checks A2-A9 for codex-delegate (see SKILL.md). Uses real Codex/Claude/agy quota.
+# Live acceptance checks A2-A10 for codex-delegate (see SKILL.md). Uses real Codex/Claude/agy quota.
 # Usage: bash codex-delegate/tests/acceptance.sh [--skip-cross]   (exit 0 only if every check passes)
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; SKILL="$(dirname "$HERE")"
@@ -29,6 +29,9 @@ n=$(lines); r=$(DELEGATION_DEPTH=1 $J ask --prompt hi --json); rc=$?
 [ $rc = 3 ] && [ "$(echo "$r" | jget state)" = refused ]; check "A6 guard" $? "$r"
 # A7 audit
 n2=$(lines); ! grep -q ORCHID "$CODEX_DELEGATE_LOG" && [ "$n2" -eq 6 ]; check "A7 audit ($n2 lines)" $?
+# A10 team mode (native sub-agents)
+r=$($J ask --team --effort low --json --prompt "Spawn exactly one sub-agent that replies with the word KITE, wait for it, then reply: KITE-OK if the sub-agent answered KITE.")
+echo "$r" | jget answer | grep -q KITE-OK; check "A10 team" $? "$r"
 
 if [ "${1:-}" != "--skip-cross" ]; then
   P="Use the codex-delegate skill (script: $SKILL/scripts/codex_job.py) to ask Codex, with --effort low --json, the question: 'Compute 41*43. Reply with the number only.' Then report Codex's state and answer."

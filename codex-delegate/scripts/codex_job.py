@@ -281,11 +281,13 @@ def evaluate_codex_result(rc, stdout, stderr, timed_out, timeout, fallback_sessi
     return "ok", EXIT_OK, answer, session_id, ev["usage"], ""
 
 
-def build_codex_cmd(binary, model, effort, sandbox, cwd, search=False, session=None, context_dirs=None):
+def build_codex_cmd(binary, model, effort, sandbox, cwd, search=False, session=None, context_dirs=None, team=False):
     """Build argv for `codex [--search] exec --json ...`; never adds sandbox/approval bypass flags."""
     cmd = [binary]
     if search:
         cmd.append("--search")
+    if team:
+        cmd += ["--enable", "multi_agent_v2"]  # native sub-agents for a whole job
     cmd += ["exec", "--json", "--skip-git-repo-check", "-s", sandbox, "-m", model,
             "-c", "model_reasoning_effort=%s" % effort, "-C", str(cwd)]
     for ctx in context_dirs or []:
@@ -317,7 +319,7 @@ def cmd_ask(args):
     search = bool(args.web or not ctxs)
     temp_cwd = tempfile.mkdtemp(prefix="codex-ask-")
     cmd = build_codex_cmd(binary, args.model, args.effort, "read-only", temp_cwd, search=search,
-                          session=args.session, context_dirs=ctxs)
+                          session=args.session, context_dirs=ctxs, team=args.team)
     before = {c: snapshot_dir(c) for c in ctxs}
     try:
         rc, stdout, stderr, timed_out = run_codex(cmd, temp_cwd, prompt, args.timeout, depth)
@@ -353,7 +355,7 @@ def cmd_task(args):
 
     head_before = git_head(workdir_str)
     status_before = git_status_map(workdir_str, repo_root)
-    cmd = build_codex_cmd(binary, args.model, args.effort, "workspace-write", workdir_str, session=args.session)
+    cmd = build_codex_cmd(binary, args.model, args.effort, "workspace-write", workdir_str, session=args.session, team=args.team)
     rc, stdout, stderr, timed_out = run_codex(cmd, workdir_str, prompt, args.timeout, depth)
 
     head_after = git_head(workdir_str)
@@ -376,6 +378,7 @@ def add_common_args(parser):
     parser.add_argument("--session", help="resume an earlier codex session (thread) id")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="timeout in seconds (default: %d)" % DEFAULT_TIMEOUT)
     parser.add_argument("--json", action="store_true", help="print machine-readable JSON output")
+    parser.add_argument("--team", action="store_true", help="let codex use its own native sub-agents (multi_agent_v2) for a whole job")
 
 
 def build_parser():

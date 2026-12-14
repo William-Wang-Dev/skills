@@ -12,7 +12,7 @@ Agent skills for daily use with Claude Code (and other agents that read `SKILL.m
 
 `cabinet` and `delegation-routing` use `agy-delegate` and `codex-delegate`; install all of them together.
 
-**Who can call whom:** Claude, agy and Codex can each hire the other two (`claude-delegate`, `agy-delegate`, `codex-delegate`). **One-hop rule:** only a top-level agent hires; a hired helper (`DELEGATION_DEPTH >= 1`) is refused, so there are no chains or loops.
+**Who can call whom:** Claude, agy and Codex can each hire the other two (`claude-delegate`, `agy-delegate`, `codex-delegate`). **One-hop rule:** only a top-level agent hires another CLI; a hired helper (`DELEGATION_DEPTH >= 1`) is refused, so there are no cross-CLI chains or loops. Each helper keeps its own native team (Claude subagents with `--team`, agy `/swarm`, Codex sub-agents with `--team`) for whole-job hand-offs.
 
 ## Install
 
