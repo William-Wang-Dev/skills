@@ -34,7 +34,7 @@ python3 "$S" task --workdir ./my-repo --prompt-file /tmp/task.md --json
 ## Environment variables
 - `CLAUDE_BIN`: path to `claude` binary (default: `claude` on `PATH`)
 - `CLAUDE_DELEGATE_LOG`: JSONL audit log path (default: `~/.local/state/claude-delegate/calls.jsonl`)
-- `DELEGATION_DEPTH`: loop-guard depth counter (refuses at `>= 2`)
+- `DELEGATION_DEPTH`: loop-guard depth counter (refuses at `>= 1`: a hired helper may not delegate)
 
 ## Tests
 ```sh

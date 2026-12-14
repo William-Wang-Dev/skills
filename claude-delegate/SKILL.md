@@ -49,12 +49,12 @@ With `--json`, every outcome (including errors and refusals) prints one JSON obj
 | `0` | `ok` | Non-empty answer returned (`HEAD` unchanged for `task`) |
 | `1` | `failed` / `timeout` | CLI error, non-zero exit, `is_error`, empty/denied result, moved `HEAD`, or `--timeout` hit |
 | `2` | `context_changed` | A `--context-dir` changed during read-only `ask` (treat as alarm) |
-| `3` | `refused` | `DELEGATION_DEPTH >= 2`, or `task --workdir` is not inside a git work tree |
+| `3` | `refused` | `DELEGATION_DEPTH >= 1` (a hired helper may not delegate), or `task --workdir` is not inside a git work tree |
 
 ## Safety & audit
 
 - **No Bash / no permission bypass:** never passes `--dangerously-skip-permissions` or `bypassPermissions`.
-- **Loop guard:** reads `DELEGATION_DEPTH` (default `0`). Refuses at `>= 2` (exit `3`) without calling `claude`; otherwise invokes `claude` with `DELEGATION_DEPTH=<depth+1>`.
+- **Loop guard:** reads `DELEGATION_DEPTH` (default `0`). Refuses at `>= 1` (exit `3`) without calling `claude`; otherwise invokes `claude` with `DELEGATION_DEPTH=1`. One-hop rule shared with `codex-delegate` and `agy-delegate`: only a top-level agent hires; a hired helper never delegates.
 - **Timeout:** kills `claude` and its entire process group at `--timeout` seconds.
 - **Audit log:** appends one JSONL line per call (including refusals) to `$CLAUDE_DELEGATE_LOG` (default `~/.local/state/claude-delegate/calls.jsonl`) with `ts`, `mode`, `model`, `prompt_sha256`, `prompt_len`, `state`, `exit`, `session_id`, `duration_s`, `cost_usd`, `depth` (+ `workdir`, `changed_files` for `task`). Never logs prompt or answer text.
 
@@ -63,3 +63,4 @@ With `--json`, every outcome (including errors and refusals) prints one JSON obj
 - Requires a logged-in `claude` binary on `PATH` (or `$CLAUDE_BIN`) and **network access**. It will **not** work inside an `agy-delegate` fenced/sandboxed job because that terminal has no network.
 - Install for `agy`: `ln -s <repo>/claude-delegate ~/.gemini/config/skills/claude-delegate`
 - Install for Claude Code: `ln -s <repo>/claude-delegate ~/.claude/skills/claude-delegate`
+- Install for Codex: `ln -s <repo>/claude-delegate ~/.codex/skills/claude-delegate`

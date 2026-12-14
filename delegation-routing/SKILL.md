@@ -1,6 +1,6 @@
 ---
 name: delegation-routing
-description: Decide how much of a task to delegate and to whom, before starting any non-trivial work — do it yourself, use a Claude subagent (Haiku/Sonnet/Opus), ask Google Antigravity `agy` for a quick second opinion, hand agy a whole coding job, or convene a cabinet of independent advisers. Covers model choice, briefing, parallelism limits and reviewing results before accepting. Use when a task is multi-step, slow, parallelisable, high-stakes, or would benefit from an independent view, or when the user asks to delegate, outsource, parallelise or "use helpers".
+description: Decide how much of a task to delegate and to whom, before starting any non-trivial work — do it yourself, use a Claude subagent (Haiku/Sonnet/Opus), ask Google Antigravity `agy` or OpenAI Codex for a quick second opinion, hand agy or Codex a coding job, or convene a cabinet of independent advisers. Covers model choice, briefing, parallelism limits and reviewing results before accepting. Use when a task is multi-step, slow, parallelisable, high-stakes, or would benefit from an independent view, or when the user asks to delegate, outsource, parallelise or "use helpers".
 ---
 
 # Delegation routing
@@ -12,9 +12,9 @@ You are the single owner of the task. Helpers do bounded work; you decide, brief
 |---|---|---|---|
 | **L0** | Do it yourself | Chat, a known answer, a quick lookup, 1–3 tool calls, or anything where briefing costs more than doing | — |
 | **L1** | Claude subagent | Multi-step research, codebase search, a separable chunk of work, or parallel independent parts | Task/Agent tool (or `claude -p`) with a model from step 2 |
-| **L2** | agy quick ask | You want a second opinion from another model family: review, sanity check, brainstorm, "am I missing something" | `agy-delegate` skill, `ask` (read-only, minutes) |
-| **L3** | agy whole job | A long, self-contained, well-specified coding job in one repo with objective acceptance tests | `agy-delegate` skill, `start` → `status` → `gate` → `accept` (single agent or swarm, model rubric there) |
-| **L4** | Cabinet | A hard decision, design trade-off, conflicting evidence, or high stakes where independent views should be reconciled | `cabinet` skill (Claude + agy, blind, you chair) |
+| **L2** | agy / Codex quick ask | You want a second opinion from another model family: review, sanity check, brainstorm, web research, "am I missing something" | `agy-delegate` or `codex-delegate` skill, `ask` (read-only, minutes) |
+| **L3** | agy / Codex job | A self-contained, well-specified coding job in one repo with objective acceptance tests | Long or multi-part: `agy-delegate` `start` → `status` → `gate` → `accept` (worktree, swarm). Small, scoped: `codex-delegate task` (no commits; you diff and test) |
+| **L4** | Cabinet | A hard decision, design trade-off, conflicting evidence, or high stakes where independent views should be reconciled | `cabinet` skill (Claude + agy + Codex, blind, you chair) |
 
 Go up a level only for a concrete reason (time, parallelism, independence, stakes). Levels combine: e.g. L1 subagents for research, then L4 on the decision.
 **Done when:** you can name the level and the reason in one line.
@@ -29,6 +29,13 @@ Go up a level only for a concrete reason (time, parallelism, independence, stake
 - `gemini-4-hydrogen-high`: fast, cheap detail worker. Best with precise, well-specified instructions. Use it for simple asks and small jobs.
 - `gemini-4-neon-high`: default for hard engineering and reviews (debugging, refactors, analysis). Use `-xhigh` when it needs maximum depth.
 - `gemini-4-carbon-medium` / `gemini-pro-orchestrator`: hardest only (architecture, security audit, very long or vague multi-step work). Slow and quota-heavy.
+
+**Codex (L2–L4)**: `gpt-6.3-astra`, effort via `--effort`:
+- `low` / `medium`: quick asks, sanity checks, web lookups.
+- `high` / `xhigh`: hard reviews, debugging, cabinet seat (default `high`).
+- `max` / `ultra`: hardest questions only; slow. `persistent`: long autonomous work, rarely.
+
+**One-hop rule.** Only a top-level agent hires helpers. A hired helper (`DELEGATION_DEPTH >= 1`) must not delegate; all three delegate scripts refuse it. This applies equally when Claude, agy or Codex is the top-level agent.
 
 **Mix model families.** For a second opinion, a review, or a cabinet, use a different family from the one that did the work. A model reviewing its own family's output shares its blind spots.
 **Done when:** every helper has a named model and a reason.

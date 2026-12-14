@@ -204,10 +204,12 @@ class TestDepth(Base):
         self.run_job("ask", "--prompt", "q")
         self.assertEqual(self.fake_calls()[0]["depth"], "1")
 
-    def test_depth_one_allowed(self):
-        p = self.run_job("ask", "--prompt", "q", env={"DELEGATION_DEPTH": "1"})
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(self.fake_calls()[0]["depth"], "2")
+    def test_depth_one_refused_helper_cannot_delegate(self):
+        # Spec change 2026-12-14 (ww): one hop only; a hired helper (depth 1) may not delegate.
+        p = self.run_job("ask", "--prompt", "q", "--json", env={"DELEGATION_DEPTH": "1"})
+        self.assertEqual(p.returncode, 3)
+        self.assertEqual(self.js(p)["state"], "refused")
+        self.assertEqual(self.fake_calls(), [])
 
     def test_depth_two_refused(self):
         p = self.run_job("ask", "--prompt", "q", "--json", env={"DELEGATION_DEPTH": "2"})

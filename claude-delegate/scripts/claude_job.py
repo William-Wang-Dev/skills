@@ -14,7 +14,7 @@ Subcommands:
         Never commits (moved HEAD -> failed); reports changed/new files.
 
 Safety & audit:
-  - Enforces DELEGATION_DEPTH loop guard (refuses with exit 3 if >= 2; passes depth+1).
+  - Enforces DELEGATION_DEPTH loop guard (refuses with exit 3 if >= 1; passes depth+1).
   - Sends prompt on STDIN (never argv); kills process group at --timeout (exit 1).
   - Never passes --dangerously-skip-permissions or bypassPermissions.
   - Appends one JSONL audit record per call (hash/len only, never prompt/answer)
@@ -24,7 +24,7 @@ Exit codes:
   0  ok
   1  failed or timeout
   2  context_changed (ask only)
-  3  refused (DELEGATION_DEPTH >= 2, or task --workdir not in a git work tree)
+  3  refused (DELEGATION_DEPTH >= 1, or task --workdir not in a git work tree)
 """
 import argparse
 import hashlib
@@ -43,7 +43,7 @@ ASK_WEB_TOOLS = "Read,Grep,Glob,WebSearch,WebFetch"
 TASK_TOOLS = "Read,Grep,Glob,Edit,Write"
 DEFAULT_MODEL = "sonnet"
 DEFAULT_TIMEOUT = 600
-MAX_DEPTH = 2
+MAX_DEPTH = 1  # one hop: a hired helper (depth >= 1) may not delegate
 EXIT_OK, EXIT_FAIL, EXIT_CONTEXT_CHANGED, EXIT_REFUSED = 0, 1, 2, 3
 
 

@@ -542,7 +542,7 @@ def launch_round(job, d, prompt, conversation=None):
 
 ENV_PASS = re.compile(r"^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_\w+|TZ|TMPDIR|XDG_\w+|AGY_\w+|FAKE_AGY_\w+|GEMINI_\w+|"
                       r"GOOGLE_\w+|PYTHON\w*|VIRTUAL_ENV|SSL_CERT_\w+|REQUESTS_CA_BUNDLE|NODE_EXTRA_CA_CERTS|"
-                      r"(HTTPS?|NO|ALL)_PROXY|(https?|no|all)_proxy)$")
+                      r"(HTTPS?|NO|ALL)_PROXY|(https?|no|all)_proxy|DELEGATION_DEPTH)$")
 
 
 def passthrough_env(k):
@@ -1435,8 +1435,40 @@ def build_parser():
     return ap
 
 
+# Shared one-hop rule across claude-/codex-/agy-delegate: only a top-level agent
+# (DELEGATION_DEPTH unset or 0) may hire a helper; a hired helper never delegates again.
+MAX_DEPTH = 1
+HIRING_CMDS = {"ask", "start", "rework"}
+
+
+def get_depth():
+    raw = os.environ.get("DELEGATION_DEPTH", "").strip()
+    try:
+        return int(raw) if raw else 0
+    except ValueError:
+        return 0
+
+
 def main(argv=None):
     a = build_parser().parse_args(argv)
+    if a.cmd in HIRING_CMDS:
+        depth = get_depth()
+        if depth >= MAX_DEPTH:
+            print("error: refused: DELEGATION_DEPTH=%d >= %d (a hired helper may not delegate)" % (depth, MAX_DEPTH), file=sys.stderr)
+            return 4
+        prev = os.environ.get("DELEGATION_DEPTH")
+        os.environ["DELEGATION_DEPTH"] = str(depth + 1)  # inherited by the agy child only
+        try:
+            return _run(a)
+        finally:
+            if prev is None:
+                os.environ.pop("DELEGATION_DEPTH", None)
+            else:
+                os.environ["DELEGATION_DEPTH"] = prev
+    return _run(a)
+
+
+def _run(a):
     try:
         return a.fn(a)
     except JobError as e:
