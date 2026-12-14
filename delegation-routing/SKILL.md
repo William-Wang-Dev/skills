@@ -44,6 +44,8 @@ Go up a level only for a concrete reason (time, parallelism, independence, stake
 
 **One-hop rule.** Only a top-level agent hires **another CLI**. A hired helper (`DELEGATION_DEPTH >= 1`) can't hire a different CLI; all three delegate scripts refuse it. Its own native team (Claude subagents, agy swarm, Codex sub-agents) is allowed, because that team is part of the one hired helper. This applies equally when Claude, agy or Codex is the top-level agent.
 
+**Choosing the style:** decide by fit, not token cost. Hand over the whole job (team mode) when the work is broad, splits into parts, or you want one helper to own planning and execution. Hire an individual when the task is narrow, or you want a clean single view (reviews, cabinet seats).
+
 **Mix model families.** For a second opinion, a review, or a cabinet, use a different family from the one that did the work. A model reviewing its own family's output shares its blind spots.
 **Done when:** every helper has a named model and a reason.
 

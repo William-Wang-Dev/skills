@@ -42,7 +42,7 @@ J task --workdir ./repo --prompt-file /tmp/task.md --effort high --json
 | Style | Flag | Codex does |
 |---|---|---|
 | **Individual** (default) | none | Works alone on one bounded question or edit. |
-| **Whole job / team** | `--team` | May split the job across its own native sub-agents (`multi_agent_v2`), then returns one result. Works with `ask` and `task`. Costs more quota; use it for broad work with independent parts. |
+| **Whole job / team** | `--team` | May split the job across its own native sub-agents (`multi_agent_v2`), then returns one result. Works with `ask` and `task`. Pick it by fit, not cost: use it whenever the job is broad enough to split, or you want Codex to own the whole job. |
 
 `--team` keeps Codex's own multi-agent ability; it does not let Codex hire Claude or agy (see the one-hop rule).
 

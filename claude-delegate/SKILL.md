@@ -39,7 +39,7 @@ J task --workdir ./repo --prompt "Fix edge case in parser.py" --model sonnet --t
 ## Individual vs whole job (`--team`)
 
 - Default (**individual**): Claude works alone with the pinned tools.
-- `--team` (**whole job**): also gives Claude its native `Agent` tool, so it can split the work across its own subagents. Works with `ask` and `task`. Costs more; use it for broad jobs with independent parts.
+- `--team` (**whole job**): also gives Claude its native `Agent` tool, so it can split the work across its own subagents. Works with `ask` and `task`. Pick it by fit, not cost: use it whenever the job is broad enough to split, or you want Claude to own the whole job.
 - `--team` keeps Claude's native team ability; it never lets the helper hire agy or Codex (one-hop rule).
 
 ## `--json` fields and exit codes

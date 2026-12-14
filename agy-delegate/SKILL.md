@@ -46,7 +46,7 @@ Run `J recommend --spec /tmp/spec.md`. It reads Parts, Scope and keywords and pr
 | Hardest: hard **and** big or vague | single | `gemini-pro-orchestrator` (Carbon) |
 | 3+ independent Parts, or 2 Parts in a big job (8+ scope paths or a 900+ word spec) | swarm | `gemini-4-hydrogen-high` workers (`gemini-4-neon-high` if the parts are hard) |
 
-- **Swarm** = agy `/swarm`: a coordinator adds one worker per part plus a verifier and a stall monitor, all in the same worktree. It is faster on wall clock for broad work, but it uses several times the quota of one agent. Use it only when the parts really are independent (separate files, no shared interface to invent). Two small parts are cheaper as a single job.
+- **Swarm** = agy `/swarm`: a coordinator adds one worker per part plus a verifier and a stall monitor, all in the same worktree. It is faster on wall clock for broad work. Quota is not the limit (ww, 2026-12-14); fit is: use it when the parts really are independent (separate files, no shared interface to invent), because parts that share an interface make workers collide. Two small parts usually run cleaner as a single job.
 - Coupled work (one module, cross-cutting change, unclear split) always runs single, however big it is.
 - If a single job times out or gets stuck because it's too broad, split it into Parts and rerun as a swarm. If a swarm thrashes (workers editing each other's files, verifier failing in loops), rerun single with an Orchestrator model.
 
