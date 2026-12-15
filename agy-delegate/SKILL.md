@@ -66,10 +66,14 @@ States: `running`, `done`, `failed`, `timeout`, `stuck` (no output for `--stuck`
 - `blocked` or `failed`: read `reason` and `blocked`. Usually the spec needs something the fence forbids (network, installs). Fix the spec, or ask the user.
 **Done when:** the state is no longer `running`.
 
+**Round trace.** After every round the runner records the deliverable files as a snapshot commit on the side ref `refs/agy-rounds/<job>/<n>` (made outside agy's sandbox; branch, HEAD and index untouched, so the gate's tamper check still works and agy still cannot commit). Use `rounds` to see what each round changed and `diff --round N` for one round's diff, especially after rework. `accept` lists the rounds in its commit body; `cleanup --delete-branch` or `--purge` removes the snapshot refs.
+
 ## 5. Gate (independently)
 ```sh
 J gate --job <slug>          # exit 0 pass, 1 acceptance failed, 2 scope violation, 3 not ready
 J diff --job <slug>          # full review diff, including new files
+J rounds --job <slug>        # what each round changed (files + stat)
+J diff --job <slug> --round N  # only what round N changed
 ```
 The gate re-runs every acceptance command in the worktree. It flags changes outside `--allow`, changes to `--protect` or secret paths, tampering with the fence hook, any commits agy made, and extra branches or worktrees that appeared during the job. Then **read the diff yourself** and check it against the spec: scope creep, stubbed or skipped tests, hard-coded answers, dead code, unrequested dependencies, and for swarms, mismatched interfaces between parts. Treat agy's summary, and a swarm verifier's "all green", as a claim to verify, not as evidence. To add a requirement you found while reviewing, use `--add-accept "<cmd>"`.
 **Done when:** the gate exits 0 and your diff review finds nothing blocking.

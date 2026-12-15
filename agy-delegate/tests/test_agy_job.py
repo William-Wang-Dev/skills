@@ -176,6 +176,26 @@ class TestLifecycle(Base):
         rc, out, _ = self.cli("gate", "--repo", str(self.repo), "--job", "j1")
         self.assertEqual(rc, 0, out)
 
+    def test_round_snapshots_trace(self):
+        """ww 2026-12-15: each round leaves a snapshot ref; branch/HEAD untouched; rounds + diff --round work."""
+        os.environ["FAKE_AGY_WRITE"] = "x.py=def f():\\n    return 41\\n"
+        self.start()
+        self.wait_state()
+        os.environ["FAKE_AGY_WRITE"] = "x.py=def f():\\n    return 42\\n"
+        rc, _, err = self.cli("rework", "--repo", str(self.repo), "--job", "j1", "--feedback", "42")
+        self.assertEqual(rc, 0, err)
+        self.wait_state()
+        rc, out, err = self.cli("rounds", "--repo", str(self.repo), "--job", "j1", "--json")
+        self.assertEqual(rc, 0, err)
+        rows = json.loads(out)
+        self.assertEqual([r["round"] for r in rows], [1, 2])
+        self.assertTrue(all(r["snapshot"] for r in rows), rows)
+        self.assertTrue(any("x.py" in f for f in rows[1]["files"]), rows)
+        rc, out, _ = self.cli("diff", "--repo", str(self.repo), "--job", "j1", "--round", "2")
+        self.assertIn("-    return 41", out); self.assertIn("+    return 42", out)
+        rc, out, _ = self.cli("gate", "--repo", str(self.repo), "--job", "j1")
+        self.assertEqual(rc, 0, out)  # snapshots must not trip the HEAD-moved tamper check
+
     def test_max_rounds(self):
         self.start("j1", "--max-rounds", "1")
         self.wait_state()

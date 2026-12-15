@@ -53,6 +53,8 @@ Go up a level only for a concrete reason (time, parallelism, independence, stake
 | Multi-step or multi-round job, risky change, or parallel helpers | `task --worktree --job X` (Claude/Codex) or `agy-delegate start` |
 | Long multi-part job with a gate | `agy-delegate start` (swarm if parts are independent) |
 
+**Reading what a helper changed:** Claude/Codex worktree jobs return `commits` and `changed_files`; read `git log -p <base>..<branch>`. agy jobs: `rounds`, then `diff --round N` or the full `diff`. In-place edits: `git diff` plus `changed_files`. Always read the actual diff before trusting a helper's summary.
+
 Worktrees cost disk (a checkout per job) and branches pile up; in-place edits are cheap but mix into one diff. Weigh it per job. Merge style (keep commits or squash) and when to clean up are your call: clean up once a job no longer helps you trace anything.
 
 **Choosing the style:** decide by fit, not token cost. Hand over the whole job (team mode) when the work is broad, splits into parts, or you want one helper to own planning and execution. Hire an individual when the task is narrow, or you want a clean single view (reviews, cabinet seats).

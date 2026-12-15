@@ -37,6 +37,7 @@ python3 $S start  --job roman --spec /tmp/roman-spec.md \
 python3 $S status --job roman --wait 20     # cheap; blocks until done/stuck/timeout or 20 min
 python3 $S gate   --job roman               # exit 0 pass / 1 fail / 2 scope violation / 3 not ready
 python3 $S diff   --job roman               # review everything, incl. new files
+python3 $S rounds --job roman               # per-round trace (snapshot refs)
 python3 $S rework --job roman --feedback "from_roman must reject 'IIII'"   # same conversation
 python3 $S accept --job roman -m "Add roman numeral converter"            # commit on agy/roman, no push
 python3 $S cleanup --job roman              # remove worktree, keep branch

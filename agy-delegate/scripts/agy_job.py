@@ -603,8 +603,84 @@ def cmd__run(a):
                     p.wait(timeout=20)
                 except subprocess.TimeoutExpired:
                     p.kill()
-    save_json(sdir / ("round-%d.exit" % n), {"rc": rc, "ended": now(), "killed_by_budget": killed})
+    snap = snapshot_round(d, n, sdir)
+    save_json(sdir / ("round-%d.exit" % n), {"rc": rc, "ended": now(), "killed_by_budget": killed, "snapshot": snap})
     return 0
+
+
+# ---------------------------------------------------------------- per-round trace (ww 2026-12-15)
+# After each round the runner (outside agy's sandbox) records the deliverable state as a commit on the side ref
+# refs/agy-rounds/<job>/<n>. The agy branch, HEAD and index are untouched, so the gate's tamper check still holds
+# and agy still cannot commit. The brain reads `rounds` / `diff --round N` to see what each round changed.
+def round_ref(name, n):
+    return "refs/agy-rounds/%s/%d" % (name, n)
+
+
+def ref_sha(repo, ref):
+    p = run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", ref], check=False)
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+def snapshot_round(d, n, sdir):
+    """Commit this round's deliverable files to a side ref. Never raises; returns sha or an error string."""
+    try:
+        wt, name = Path(d["worktree"]), d["name"]
+        prev = ref_sha(wt, round_ref(name, n - 1)) if n > 1 else None
+        prev = prev or d["base_commit"]
+        idx = Path(sdir) / ("round-%d.index" % n)
+        env = dict(os.environ, GIT_INDEX_FILE=str(idx), GIT_AUTHOR_NAME="agy helper", GIT_COMMITTER_NAME="agy helper",
+                   GIT_AUTHOR_EMAIL="agy-delegate@localhost", GIT_COMMITTER_EMAIL="agy-delegate@localhost")
+        g = lambda *a, **k: subprocess.run(["git", "-C", str(wt)] + list(a), env=env, capture_output=True, text=True, check=True, **k)
+        g("read-tree", d["base_commit"])
+        files = sorted(deliverable_files(d))
+        if files:
+            g("add", "-A", "--", *files)
+        tree = g("write-tree").stdout.strip()
+        msg = "agy round %d: %s\n\nHelper: agy %s\nJob: %s\nRound: %d\nFiles: %d\n" % (
+            n, name, d.get("model"), name, n, len(files), )
+        sha = g("commit-tree", tree, "-p", prev, input=msg).stdout.strip()
+        g("update-ref", round_ref(name, n), sha)
+        try:
+            idx.unlink()
+        except OSError:
+            pass
+        return sha
+    except Exception as e:  # trace must never break a round
+        return "error: %s" % (getattr(e, "stderr", "") or e)
+
+
+def round_summaries(job, d):
+    out = []
+    prev = d["base_commit"]
+    for r in d["rounds"]:
+        sha = ref_sha(job.repo, round_ref(d["name"], r["n"]))
+        if not sha:
+            out.append({"round": r["n"], "snapshot": None})
+            continue
+        stat = git(job.repo, "diff", "--stat", prev, sha).strip()
+        names = git(job.repo, "diff", "--name-status", prev, sha).strip().splitlines()
+        out.append({"round": r["n"], "snapshot": sha[:12], "from": prev[:12], "files": names,
+                    "summary": stat.splitlines()[-1].strip() if stat else "no changes"})
+        prev = sha
+    return out
+
+
+def cmd_rounds(a):
+    job = Job(a.repo, a.job)
+    d = job.load()
+    rows = round_summaries(job, d)
+    if a.json:
+        print(json.dumps(rows, indent=2))
+    else:
+        for r in rows:
+            if not r["snapshot"]:
+                print("round %d: (no snapshot)" % r["round"])
+                continue
+            print("round %d  %s  %s" % (r["round"], r["snapshot"], r["summary"]))
+            for f in r["files"]:
+                print("    " + f)
+        print("diff one round: J diff --job %s --round N" % job.name)
+    return OK
 
 
 # ---------------------------------------------------------------- state evaluation
@@ -998,6 +1074,14 @@ def cmd_diff(a):
     job = Job(a.repo, a.job)
     d = job.load()
     wt = Path(d["worktree"])
+    if getattr(a, "round", None):
+        sha = ref_sha(job.repo, round_ref(d["name"], a.round))
+        if not sha:
+            raise JobError("no snapshot for round %d" % a.round)
+        prev = ref_sha(job.repo, round_ref(d["name"], a.round - 1)) if a.round > 1 else None
+        args = ["diff", "--stat"] if a.stat else ["diff"]
+        sys.stdout.write(git(job.repo, *args, prev or d["base_commit"], sha))
+        return OK
     files = deliverable_files(d)
     tracked = [p for p in files if p in set(git(wt, "diff", "--name-only", d["base_commit"]).splitlines())]
     out = git(wt, "diff", d["base_commit"], "--", *tracked) if tracked else ""
@@ -1067,6 +1151,8 @@ def cmd_accept(a):
         raise JobError("nothing to commit", FAIL)
     title = a.message or "agy(%s): delegated job" % job.name
     body = "Delegated to agy (%s), %d round(s); gate: %s" % (d["model"], len(d["rounds"]), d.get("last_gate"))
+    body += "".join("\nRound %d: %s (%s)" % (r["round"], r.get("summary", "no snapshot"), r.get("snapshot"))
+                    for r in round_summaries(job, d))
     git(wt, "commit", "-q", "-m", title, "-m", body)
     sha = git(wt, "rev-parse", "HEAD").strip()
     d["accepted"] = "%s at %s" % (sha[:12], time.strftime("%Y-%m-%d %H:%M"))
@@ -1149,6 +1235,10 @@ def cmd_cleanup(a):
         msgs.append("deleted branch %s" % d["branch"])
     else:
         msgs.append("kept branch %s" % d["branch"])
+    if a.delete_branch or a.purge:
+        for r in d["rounds"]:
+            git(job.repo, "update-ref", "-d", round_ref(d["name"], r["n"]), check=False)
+        msgs.append("removed round snapshots")
     if a.purge:
         shutil.rmtree(job.dir)
         msgs.append("purged state %s" % job.dir)
@@ -1400,7 +1490,11 @@ def build_parser():
 
     p = common(sub.add_parser("diff", help="print the full review diff vs base (incl. new files)"))
     p.add_argument("--stat", action="store_true", help="only list changed deliverable files")
+    p.add_argument("--round", type=int, help="diff only what round N changed (from its snapshot)")
     p.set_defaults(fn=cmd_diff)
+
+    p = common(sub.add_parser("rounds", help="per-round trace: what each round changed (snapshot refs)"))
+    p.set_defaults(fn=cmd_rounds)
 
     p = common(sub.add_parser("rework", help="send feedback to the same agy conversation"))
     p.add_argument("--feedback", help="concrete feedback text")
