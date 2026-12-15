@@ -8,9 +8,9 @@ Subcommands:
         Codex sandbox `read-only`. Live web search (`--search`) is on when no
         --context-dir is given; with --context-dir it is off unless --web.
         Context dirs are snapshotted before/after; any change exits 2.
-  task  Scoped edits inside one git work tree (`--workdir`), Codex sandbox
-        `workspace-write` (no network). Never commits (moved HEAD -> failed);
-        reports changed/new files.
+  task  Scoped edits in one git work tree (`--workdir`), sandbox `workspace-write`.
+        In place: no commits (moved HEAD -> failed). --worktree --job X: own
+        branch helper/<tool>/X, each round committed (see worktree_jobs.py).
 
 Safety & audit:
   - Shared DELEGATION_DEPTH loop guard (refuses with exit 3 if >= 1; passes depth+1).
@@ -36,6 +36,10 @@ import subprocess
 import sys
 import tempfile
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # works under python -I too
+import worktree_jobs as wtj  # noqa: E402
+from worktree_jobs import JobError, git_head, git_run  # noqa: E402,F401
 from pathlib import Path
 
 DEFAULT_MODEL = "gpt-6.3-astra"
@@ -46,12 +50,6 @@ MAX_DEPTH = 1  # one hop: a hired helper (depth >= 1) may not delegate
 EXIT_OK, EXIT_FAIL, EXIT_CONTEXT_CHANGED, EXIT_REFUSED = 0, 1, 2, 3
 
 
-class JobError(Exception):
-    """Error raised for invalid CLI usage or pre-flight failures."""
-
-    def __init__(self, message, code=EXIT_FAIL):
-        super().__init__(message)
-        self.code = code
 
 
 def get_depth():
@@ -99,7 +97,7 @@ def make_reporter(mode, args, prompt, workdir=None):
     depth = get_depth()
     prompt_sha256, prompt_len = hashlib.sha256(prompt.encode("utf-8")).hexdigest(), len(prompt)
 
-    def finish(state, exit_code, answer="", session_id=None, usage=None, reason="", changed_files=None):
+    def finish(state, exit_code, answer="", session_id=None, usage=None, reason="", changed_files=None, extra=None):
         duration_s = round(time.monotonic() - t0, 3)
         sid = session_id if session_id is not None else args.session
         common = {"state": state, "session_id": sid, "model": args.model, "effort": args.effort, "duration_s": duration_s, "usage": usage, "depth": depth}
@@ -109,6 +107,7 @@ def make_reporter(mode, args, prompt, workdir=None):
         if mode == "task":
             files = changed_files if changed_files is not None else []
             audit_rec["workdir"], audit_rec["changed_files"], payload["changed_files"] = workdir, files, files
+        wtj.merge_extra(payload, audit_rec, extra)
         append_audit(audit_rec)
         if args.json:
             print(json.dumps(payload, indent=2))
@@ -160,10 +159,6 @@ def diff_snapshots(before, after):
     return sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
 
 
-def git_run(cwd, *args):
-    """Run a git command in cwd without raising on non-zero exit."""
-    return subprocess.run(["git", "-C", str(cwd)] + list(args), capture_output=True, text=False)
-
 
 def git_workdir_root(workdir):
     """Return resolved git work tree root if workdir is inside one, else None."""
@@ -173,11 +168,6 @@ def git_workdir_root(workdir):
     top = git_run(workdir, "rev-parse", "--show-toplevel")
     return os.path.realpath(top.stdout.decode("utf-8", "replace").strip()) if top.returncode == 0 else None
 
-
-def git_head(workdir):
-    """Return current HEAD commit SHA, or None if HEAD is unborn."""
-    p = git_run(workdir, "rev-parse", "--verify", "HEAD")
-    return p.stdout.decode("utf-8", "replace").strip() if p.returncode == 0 else None
 
 
 def git_status_map(workdir, repo_root):
@@ -353,6 +343,13 @@ def cmd_task(args):
     if not binary:
         return finish("failed", EXIT_FAIL, reason="codex binary not found on PATH (set CODEX_BIN)")
 
+    wt = None
+    if args.worktree:
+        try:
+            wt = wtj.prepare_worktree(repo_root, workdir_str, args.job)
+        except JobError as exc:
+            return finish("refused", EXIT_REFUSED, reason="refused: %s" % exc)
+        workdir_str, repo_root = wt["run_dir"], wt["worktree"]
     head_before = git_head(workdir_str)
     status_before = git_status_map(workdir_str, repo_root)
     cmd = build_codex_cmd(binary, args.model, args.effort, "workspace-write", workdir_str, session=args.session, team=args.team)
@@ -363,10 +360,12 @@ def cmd_task(args):
     changed_files = sorted(p for p, val in status_after.items() if status_before.get(p) != val)
     state, exit_code, answer, session_id, usage, reason = evaluate_codex_result(
         rc, stdout, stderr, timed_out, args.timeout, args.session)
-    if head_before != head_after:
-        msg = "HEAD moved during task (%s -> %s); commits are not allowed" % ((head_before or "unborn")[:12], (head_after or "unborn")[:12])
+    if wt is None and head_before != head_after:
+        msg = "HEAD moved during task (%s -> %s); commits are not allowed in place (use --worktree to let helpers commit)" % ((head_before or "unborn")[:12], (head_after or "unborn")[:12])
         return finish("failed", EXIT_FAIL, session_id=session_id, usage=usage, reason=msg, changed_files=changed_files)
-    return finish(state, exit_code, answer=answer, session_id=session_id, usage=usage, reason=reason, changed_files=changed_files)
+    extra = wtj.finalize_worktree(wt, args, prompt, state, session_id, answer) if wt else None
+    return finish(state, exit_code, answer=answer, session_id=session_id, usage=usage, reason=reason,
+                  changed_files=changed_files, extra=extra)
 
 
 def add_common_args(parser):
@@ -390,10 +389,11 @@ def build_parser():
     p_ask.add_argument("--context-dir", action="append", help="directory codex should read (repeatable)")
     p_ask.add_argument("--web", action="store_true", help="keep live web search on even when --context-dir is set")
     p_ask.set_defaults(fn=cmd_ask)
-    p_task = sub.add_parser("task", help="scoped file edits inside an existing git work tree (no commits)")
+    p_task = sub.add_parser("task", help="scoped file edits in a git work tree: in place, or --worktree on its own traced branch")
     p_task.add_argument("--workdir", required=True, help="git work tree directory for edits")
     add_common_args(p_task)
     p_task.set_defaults(fn=cmd_task)
+    wtj.add_cli(sub, p_task, "codex-delegate", "codex")
     return parser
 
 

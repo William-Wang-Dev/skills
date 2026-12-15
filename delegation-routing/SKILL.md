@@ -44,6 +44,17 @@ Go up a level only for a concrete reason (time, parallelism, independence, stake
 
 **One-hop rule.** Only a top-level agent hires **another CLI**. A hired helper (`DELEGATION_DEPTH >= 1`) can't hire a different CLI; all three delegate scripts refuse it. Its own native team (Claude subagents, agy swarm, Codex sub-agents) is allowed, because that team is part of the one hired helper. This applies equally when Claude, agy or Codex is the top-level agent.
 
+**Tracing helper work (you judge, not a rule).** Pick the lightest setup that still lets you understand what happened:
+
+| Situation | Usually best |
+|---|---|
+| Question, review, research | `ask` (read-only; nothing to trace but the answer) |
+| Small edit, one or two files, you'll read the whole diff | `task` in place |
+| Multi-step or multi-round job, risky change, or parallel helpers | `task --worktree --job X` (Claude/Codex) or `agy-delegate start` |
+| Long multi-part job with a gate | `agy-delegate start` (swarm if parts are independent) |
+
+Worktrees cost disk (a checkout per job) and branches pile up; in-place edits are cheap but mix into one diff. Weigh it per job. Merge style (keep commits or squash) and when to clean up are your call: clean up once a job no longer helps you trace anything.
+
 **Choosing the style:** decide by fit, not token cost. Hand over the whole job (team mode) when the work is broad, splits into parts, or you want one helper to own planning and execution. Hire an individual when the task is narrow, or you want a clean single view (reviews, cabinet seats).
 
 **Mix model families.** For a second opinion, a review, or a cabinet, use a different family from the one that did the work. A model reviewing its own family's output shares its blind spots.

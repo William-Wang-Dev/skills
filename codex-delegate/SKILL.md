@@ -1,6 +1,6 @@
 ---
 name: codex-delegate
-description: Run OpenAI Codex CLI (`codex exec`, default model gpt-6.3-astra) safely as a helper from Claude Code, agy, or another agent. Use for a second opinion from the OpenAI family, code/design review, live web research (`ask`, read-only sandbox), or scoped edits inside one git folder (`task`, workspace-write sandbox, never commits). Only a top-level agent may use it; a hired helper is refused. Not for small tasks you can do yourself.
+description: Run OpenAI Codex CLI (`codex exec`, default model gpt-6.3-astra) safely as a helper from Claude Code, agy, or another agent. Use for a second opinion from the OpenAI family, code/design review, live web research (`ask`, read-only sandbox), or scoped edits in one git folder (`task`: in place, or `--worktree` on its own traced branch). Only a top-level agent may use it; a hired helper is refused. Not for small tasks you can do yourself.
 ---
 
 # codex-delegate
@@ -35,7 +35,23 @@ J task --workdir ./repo --prompt-file /tmp/task.md --effort high --json
 ```
 
 - `--workdir` is required and must be inside a git work tree (else exit `3`). Sandbox `workspace-write`, cwd = workdir, no network.
-- **Reviewer duty:** Codex never commits (if `HEAD` moves, `state` = `failed`). Read `changed_files`, run `git diff` and the tests yourself before accepting.
+- **In place** (default): Codex edits your work tree directly and must not commit (if `HEAD` moves, `state` = `failed`). Good for small edits you will review as one diff.
+- **Reviewer duty** in both modes: read `changed_files`, run `git diff` and the tests yourself before accepting.
+
+### Worktree mode (traceable jobs)
+
+```sh
+J task --workdir ./repo --worktree --job fix-parser --prompt-file /tmp/task.md --json   # round 1
+J task --workdir ./repo --worktree --job fix-parser --prompt "Now add tests." --json     # round 2, same worktree
+J jobs                                            # list jobs
+J cleanup --job fix-parser [--delete-branch]      # when you are done with it
+```
+
+- Runs in its own worktree (`~/.local/state/codex-delegate/worktrees/`) on branch `helper/codex/<job>`. Your folder and branch are untouched.
+- Each round becomes one commit with trailers `Helper`, `Job`, `Round`, `Session`, `State`; the helper may also commit itself. The job card (`.../jobs/*.json`, mode 600) keeps each round's brief, model, session id and result.
+- JSON adds `worktree`, `branch`, `base`, `round`, `commit`, `commits`, `job_card`.
+- Review with `git -C <worktree> log` and `git diff <base>...helper/codex/<job>`, run the tests, then **you judge**: merge (keep commits or squash), cherry-pick, ask for another round, or drop it. Clean up when the job no longer helps you trace anything.
+
 
 ## Two hiring styles: individual vs whole job
 
@@ -80,8 +96,9 @@ The skill counts as working only when **all** of these pass. Rerun after any cha
 | A8 | Claude → Codex | top-level `claude -p` uses this skill and returns `state=ok` with the expected token |
 | A9 | agy → Codex | top-level `agy -p` uses this skill and returns `state=ok` with the expected token |
 | A10 | Team mode (`ask --team`) | Codex spawns a native sub-agent; answer contains `KITE-OK` |
+| A11 | Worktree job (2 rounds) | round 2 on `helper/codex/<job>`, main tree unchanged, `Job:` trailer in log, `cleanup` removes the worktree |
 
-Run A2–A10 with `bash codex-delegate/tests/acceptance.sh` (prints `PASS`/`FAIL` per check and exits non-zero on any failure; uses real quota, about 2–6 minutes).
+Run A2–A11 with `bash codex-delegate/tests/acceptance.sh` (prints `PASS`/`FAIL` per check and exits non-zero on any failure; uses real quota, about 2–6 minutes).
 
 ## Install
 

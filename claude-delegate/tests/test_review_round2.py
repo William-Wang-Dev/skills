@@ -86,3 +86,18 @@ class TestTeamMode(unittest.TestCase):
 
     def test_team_adds_agent_tool(self):
         self.assertIn("Agent", self._argv("ask", "--prompt", "q", "--team"))
+
+
+class TestWorktreeMode(Base):
+    """--worktree (ww 2026-12-15): claude edits on helper/claude/<job>; round committed; main tree untouched."""
+    def test_worktree_round_commit(self):
+        import json as _j
+        self.env["XDG_STATE_HOME"] = os.path.join(self.tmp, "state")
+        repo = self.git_repo()
+        p = self.run_job("task", "--workdir", repo, "--worktree", "--job", "w1", "--prompt", "edit", "--json",
+                         env={"FAKE_CLAUDE_MODE": "write", "FAKE_CLAUDE_WRITE": "new.txt=hi"})
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        j = _j.loads(p.stdout)
+        self.assertEqual((j["branch"], j["changed_files"], len(j["commits"])), ("helper/claude/w1", ["new.txt"], 1))
+        self.assertFalse(os.path.exists(os.path.join(repo, "new.txt")))
+        self.assertTrue(os.path.exists(os.path.join(j["worktree"], "new.txt")))

@@ -34,7 +34,23 @@ J task --workdir ./repo --prompt "Fix edge case in parser.py" --model sonnet --t
 
 - Flags: `--workdir DIR` (**required**; must be inside a git work tree, else refused with exit `3`), plus `--prompt` / `--prompt-file`, `--model`, `--session`, `--timeout`, `--json`.
 - Tools are pinned to `Read,Grep,Glob,Edit,Write` with `--permission-mode acceptEdits` and `cwd` set to `--workdir`.
-- **Reviewer duty:** Claude never commits (if `HEAD` moves, `state` becomes `failed`). Inspect `changed_files` and run `git diff` + tests yourself before accepting or committing anything. Pre-existing dirty files are excluded from `changed_files`.
+- **In place** (default): Claude edits your work tree directly and must not commit (if `HEAD` moves, `state` = `failed`). Good for small edits you will review as one diff.
+- **Reviewer duty** in both modes: inspect `changed_files`, run `git diff` and the tests yourself before accepting.
+
+### Worktree mode (traceable jobs)
+
+```sh
+J task --workdir ./repo --worktree --job fix-parser --prompt-file /tmp/task.md --json   # round 1
+J task --workdir ./repo --worktree --job fix-parser --prompt "Now add tests." --json     # round 2, same worktree
+J jobs                                            # list jobs
+J cleanup --job fix-parser [--delete-branch]      # when you are done with it
+```
+
+- Runs in its own worktree (`~/.local/state/claude-delegate/worktrees/`) on branch `helper/claude/<job>`. Your folder and branch are untouched.
+- Each round becomes one commit with trailers `Helper`, `Job`, `Round`, `Session`, `State`; the helper may also commit itself. The job card (`.../jobs/*.json`, mode 600) keeps each round's brief, model, session id and result.
+- JSON adds `worktree`, `branch`, `base`, `round`, `commit`, `commits`, `job_card`.
+- Review with `git -C <worktree> log` and `git diff <base>...helper/claude/<job>`, run the tests, then **you judge**: merge (keep commits or squash), cherry-pick, ask for another round, or drop it. Clean up when the job no longer helps you trace anything.
+ Pre-existing dirty files are excluded from `changed_files`.
 
 ## Individual vs whole job (`--team`)
 

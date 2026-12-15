@@ -27,7 +27,7 @@ S=~/.gemini/config/skills/claude-delegate/scripts/claude_job.py
 # Read-only opinion / review / web research
 python3 "$S" ask --prompt "Review this architecture" --context-dir ./src --json
 
-# Scoped edits in a git work tree (never commits; review git diff afterwards)
+# Scoped edits: in place (no commits) or --worktree --job X (own branch, each round committed)
 python3 "$S" task --workdir ./my-repo --prompt-file /tmp/task.md --json
 ```
 

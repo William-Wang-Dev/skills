@@ -136,5 +136,47 @@ class TestTask(Base):
         self.assertEqual(p.returncode, 3); self.assertEqual(self.calls_list(), [])
 
 
+class TestWorktree(Base):
+    """--worktree (ww 2026-12-15): helper works on its own traced branch; main tree untouched."""
+    def setUp(self):
+        super().setUp()
+        self.env["XDG_STATE_HOME"] = os.path.join(self.tmp, "state")
+
+    def test_round_commits_card_resume_and_cleanup(self):
+        d = self.git_repo()
+        head = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        w = {"FAKE_CODEX_MODE": "write", "FAKE_CODEX_WRITE": "a.txt=b"}
+        j = self.js(self.run_job("task", "--workdir", d, "--worktree", "--job", "fix-a", "--prompt", "edit a", "--json", env=w))
+        self.assertEqual(j["state"], "ok", j)
+        self.assertEqual(j["branch"], "helper/codex/fix-a")
+        self.assertEqual(j["changed_files"], ["a.txt"]); self.assertEqual(j["round"], 1); self.assertEqual(len(j["commits"]), 1)
+        self.assertEqual(open(os.path.join(d, "a.txt")).read(), "a\n")  # main tree untouched
+        self.assertEqual(subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(), head)
+        msg = subprocess.run(["git", "-C", j["worktree"], "log", "-1", "--format=%B"], capture_output=True, text=True).stdout
+        self.assertIn("Helper: codex gpt-6.3-astra", msg); self.assertIn("Job: fix-a", msg); self.assertIn("Round: 1", msg)
+        card = json.load(open(j["job_card"]))
+        self.assertEqual(card["rounds"][0]["brief"], "edit a")
+        # round 2 in the same worktree
+        j2 = self.js(self.run_job("task", "--workdir", d, "--worktree", "--job", "fix-a", "--prompt", "more", "--json",
+                                  env={"FAKE_CODEX_MODE": "write", "FAKE_CODEX_WRITE": "n.txt=n"}))
+        self.assertEqual((j2["round"], len(j2["commits"]), j2["worktree"]), (2, 2, j["worktree"]))
+        # helper's own commit is allowed in worktree mode
+        j3 = self.js(self.run_job("task", "--workdir", d, "--worktree", "--job", "fix-a", "--prompt", "c", "--json", env={"FAKE_CODEX_MODE": "commit"}))
+        self.assertEqual(j3["state"], "ok", j3)
+        rows = json.loads(self.run_job("jobs", "--json").stdout)
+        self.assertEqual([r["job"] for r in rows], ["fix-a"])
+        c = self.run_job("cleanup", "--job", "fix-a", "--delete-branch", "--json")
+        self.assertEqual(c.returncode, 0, c.stderr)
+        self.assertFalse(os.path.isdir(j["worktree"]))
+        self.assertNotIn("helper/codex/fix-a", subprocess.run(["git", "-C", d, "branch"], capture_output=True, text=True).stdout)
+
+    def test_worktree_needs_valid_job(self):
+        d = self.git_repo()
+        p = self.run_job("task", "--workdir", d, "--worktree", "--prompt", "x", "--json")
+        self.assertEqual(p.returncode, 3); self.assertEqual(self.calls_list(), [])
+        p = self.run_job("task", "--workdir", d, "--worktree", "--job", "Bad Slug", "--prompt", "x", "--json")
+        self.assertEqual(p.returncode, 3)
+
+
 if __name__ == "__main__":
     unittest.main()

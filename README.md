@@ -6,8 +6,8 @@ Agent skills for daily use with Claude Code (and other agents that read `SKILL.m
 |---|---|
 | [delegation-routing](delegation-routing/) | Decides how much to delegate (do it yourself → Claude subagent → agy quick ask → agy whole job → cabinet) and to which model, plus briefing and review rules. |
 | [agy-delegate](agy-delegate/) | The manual for Google Antigravity CLI (`agy`): a read-only quick `ask` (opinion, review, brainstorm) up to a big coding job in an isolated worktree that Claude monitors and gates. |
-| [claude-delegate](claude-delegate/) | The mirror of `agy-delegate` for external Claude Code CLI (`claude -p`): a read-only `ask` (opinion, review, web research) or scoped file edits (`task`) in a git work tree, audited and never committing. |
-| [codex-delegate](codex-delegate/) | The same pattern for OpenAI Codex CLI (`codex exec`, `gpt-6.3-astra`): read-only `ask` (opinion, review, web search) or a scoped `task` in a git work tree, sandboxed, audited, never committing. Has a measurable acceptance standard. |
+| [claude-delegate](claude-delegate/) | The mirror of `agy-delegate` for external Claude Code CLI (`claude -p`): a read-only `ask` (opinion, review, web research) or scoped file edits (`task`): in place, or in its own worktree branch with each round committed for tracing. |
+| [codex-delegate](codex-delegate/) | The same pattern for OpenAI Codex CLI (`codex exec`, `gpt-6.3-astra`): read-only `ask` (opinion, review, web search) or a scoped `task` (in place or traced worktree branch), sandboxed and audited. Has a measurable acceptance standard. |
 | [cabinet](cabinet/) | Brainstorm or decision rule: get independent, blind views from Claude, agy and Codex, then reconcile them and make the call as chair. |
 
 `cabinet` and `delegation-routing` use `agy-delegate` and `codex-delegate`; install all of them together.
