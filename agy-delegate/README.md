@@ -64,7 +64,7 @@ Global agy settings are never modified. Per-job rules are passed with `agy --set
 `SKILL.md` has the decision rubric. For swarm jobs, `status` lists each worker's state, model, tool calls (from the fence hook log) and last board post.
 
 ## Environment variables
-`AGY_BIN` (agy path), `AGY_DELEGATE_WORKTREES` (worktree root), `AGY_DELEGATE_LAUNCHER` (`systemd` or `setsid`), `AGY_DELEGATE_GRACE_S` (seconds past the budget before the runner kills agy; default 120), `AGY_DELEGATE_HOOK_DEBUG=1` (the fence hook logs allowed calls as well as denials).
+`AGY_BIN` (agy path), `AGY_DELEGATE_WORKTREES` (worktree root), `AGY_DELEGATE_LAUNCHER` (`systemd` or `setsid`), `AGY_DELEGATE_GRACE_S` (seconds past the budget before the runner kills agy; default 120), `AGY_DELEGATE_LOG` (audit log path; default `~/.local/state/agy-delegate/calls.jsonl`), `AGY_DELEGATE_HOOK_DEBUG=1` (the fence hook logs allowed calls as well as denials).
 
 ## Tests
 ```sh

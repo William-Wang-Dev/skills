@@ -11,6 +11,7 @@ agent's own work inside the job worktree):
             round-N.jsonl / .err / .exit, gate-N.json, fence.log, runner.log)
   worktree: $AGY_DELEGATE_WORKTREES or ~/.local/state/agy-delegate/worktrees/
             <repo>-<hash>/<job>   on branch agy/<job>
+  audit:    $AGY_DELEGATE_LOG or ~/.local/state/agy-delegate/calls.jsonl
 """
 import argparse
 import fnmatch
@@ -119,6 +120,23 @@ def save_json(p, data):
     tmp = p.with_suffix(p.suffix + ".tmp")
     tmp.write_text(json.dumps(data, indent=2, sort_keys=True))
     os.replace(tmp, p)
+
+
+def append_audit(mode, state, code, model, prompt=None, depth=0, **extra):
+    """Append one JSON line per agy call to $AGY_DELEGATE_LOG. Hashes and lengths only, never prompt or answer text.
+    A log problem only warns: it must not lose a finished agy run."""
+    raw = prompt.encode("utf-8", "replace") if prompt is not None else None
+    rec = dict(extra, ts=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), mode=mode, state=state, exit=code,
+               model=model, depth=depth, prompt_len=len(prompt) if prompt is not None else None,
+               prompt_sha256=hashlib.sha256(raw).hexdigest() if raw is not None else None)
+    override = os.environ.get("AGY_DELEGATE_LOG", "").strip()
+    try:
+        path = Path(override).expanduser() if override else Path.home() / ".local/state/agy-delegate/calls.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec, sort_keys=True) + "\n")
+    except (OSError, RuntimeError) as e:
+        print("warning: cannot write audit log: %s" % e, file=sys.stderr)
 
 
 def pid_alive(pid):
@@ -566,6 +584,24 @@ def runner_pid(job, rnd):
     return rnd.get("runner_pid") or load_pid(job.rpath(rnd["n"], "runner.pid"))
 
 
+def audit_round(sdir, d, rnd, ex, stopped):
+    """One audit line for a finished job round (first round or rework)."""
+    n = rnd["n"]
+    info = parse_stream(sdir / ("round-%d.jsonl" % n))
+    state = finished_state(ex, agy_error(sdir / ("round-%d.err" % n)), info["result"])
+    if stopped and state != "done" and not ex["killed_by_budget"]:
+        state = "stopped"
+    try:
+        files = sorted(deliverable_files(d))
+    except (JobError, OSError):
+        files = None
+    append_audit("job", "ok" if state == "done" else state, OK if state == "done" else FAIL, d["model"],
+                 Path(rnd["prompt_file"]).read_text(), max(0, get_depth() - 1), job=sdir.name, round=n,
+                 job_mode=d.get("mode", "single"), session_id=info["conversation_id"] or rnd.get("conversation_in"),
+                 duration_s=round(ex["ended"] - rnd["started"], 1), usage=(info["result"] or {}).get("usage"),
+                 worktree=d["worktree"], branch=d["branch"], changed_files=files)
+
+
 def cmd__run(a):
     """Internal: detached runner. Runs agy, enforces the time budget, records exit."""
     sdir = Path(a.state_dir)
@@ -584,8 +620,10 @@ def cmd__run(a):
     p = subprocess.Popen(rnd["cmd"], cwd=d["worktree"], stdin=subprocess.DEVNULL, stdout=out, stderr=err)
     (sdir / ("round-%d.pid" % n)).write_text(str(p.pid))
     killed = False
+    stopped = []
 
     def term(*_):
+        stopped.append(True)
         try:
             p.terminate()
         except OSError:
@@ -604,7 +642,12 @@ def cmd__run(a):
                 except subprocess.TimeoutExpired:
                     p.kill()
     snap = snapshot_round(d, n, sdir)
-    save_json(sdir / ("round-%d.exit" % n), {"rc": rc, "ended": now(), "killed_by_budget": killed, "snapshot": snap})
+    ex = {"rc": rc, "ended": now(), "killed_by_budget": killed, "snapshot": snap}
+    try:
+        audit_round(sdir, d, rnd, ex, bool(stopped))
+    except Exception as e:  # the exit record below matters more than the log line
+        print("warning: audit failed: %r" % e, file=sys.stderr)
+    save_json(sdir / ("round-%d.exit" % n), ex)
     return 0
 
 
@@ -684,6 +727,15 @@ def cmd_rounds(a):
 
 
 # ---------------------------------------------------------------- state evaluation
+def finished_state(ex, err, res):
+    """State of a round that has ended, from its exit record, agy error and result event."""
+    if ex.get("killed_by_budget") or ex["rc"] == 3 or (err or {}).get("reason") == "print_timeout":
+        return "timeout"
+    if ex["rc"] == 0 and res and res.get("status") == "SUCCESS":
+        return "blocked" if res.get("denied_actions") and not (res.get("response") or "").strip() else "done"
+    return "failed"
+
+
 def evaluate(job, d):
     """Return a status dict for the latest round."""
     st = {"job": job.name, "repo": str(job.repo), "worktree": d["worktree"], "branch": d["branch"],
@@ -745,16 +797,12 @@ def evaluate(job, d):
     else:
         err = agy_error(job.rpath(n, "err"))
         st["rc"] = ex["rc"]
-        if ex.get("killed_by_budget") or ex["rc"] == 3 or (err or {}).get("reason") == "print_timeout":
-            state = "timeout"
+        state = finished_state(ex, err, res)
+        if state == "timeout":
             st["reason"] = (err or {}).get("short_error", "time budget exceeded")[:300]
-        elif ex["rc"] == 0 and res and res.get("status") == "SUCCESS":
-            state = "done"
-            if denied and not (res.get("response") or "").strip():
-                state = "blocked"
-                st["reason"] = "agy stopped: a tool needed approval that headless mode cannot give"
-        else:
-            state = "failed"
+        elif state == "blocked":
+            st["reason"] = "agy stopped: a tool needed approval that headless mode cannot give"
+        elif state == "failed":
             st["reason"] = ((err or {}).get("short_error") or (res or {}).get("error") or
                             tail(job.rpath(n, "err"), 3) or "agy exit %s" % ex["rc"])[:400]
     st["state"] = state
@@ -1398,6 +1446,9 @@ def cmd_ask(a):
              "blocked": denied + ["fence: " + f for f in fence], "context_dirs": ctxs, "context_changed": changed}
         if state not in ("ok",):
             r["error"] = (err or {}).get("short_error") or tail(err_p, 3)
+        code = OK if state == "ok" else (SCOPE if state == "context-changed" else FAIL)
+        append_audit("ask", state, code, a.model, question, max(0, get_depth() - 1), session_id=r["conversation_id"],
+                     duration_s=r["seconds"], usage=res.get("usage"))
         if a.keep:
             r["run_dir"] = str(base)
         if a.save:
@@ -1413,7 +1464,7 @@ def cmd_ask(a):
         print(answer)
         print("\n[agy %s, %ss, %s tokens, conversation %s]" % (a.model, r["seconds"], r["tokens"], r["conversation_id"]),
               file=sys.stderr)
-    return OK if state == "ok" else (SCOPE if state == "context-changed" else FAIL)
+    return code
 
 
 
@@ -1548,6 +1599,8 @@ def main(argv=None):
     if a.cmd in HIRING_CMDS:
         depth = get_depth()
         if depth >= MAX_DEPTH:
+            append_audit("ask" if a.cmd == "ask" else "job", "refused", 4, getattr(a, "model", None), depth=depth,
+                         job=getattr(a, "job", None))
             print("error: refused: DELEGATION_DEPTH=%d >= %d (a hired helper may not delegate)" % (depth, MAX_DEPTH), file=sys.stderr)
             return 4
         prev = os.environ.get("DELEGATION_DEPTH")

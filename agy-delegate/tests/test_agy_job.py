@@ -47,6 +47,7 @@ class Base(unittest.TestCase):
         os.environ.pop("AGY_BIN", None)
         os.environ["AGY_DELEGATE_WORKTREES"] = str(self.tmp / "wts")
         os.environ["FAKE_AGY_ARGV_LOG"] = str(self.tmp / "argv.log")
+        os.environ["AGY_DELEGATE_LOG"] = str(self.tmp / "audit" / "calls.jsonl")
         os.environ["FAKE_AGY_MODE"] = "ok"
         os.environ["AGY_DELEGATE_LAUNCHER"] = "setsid"
         self.spec = self.tmp / "spec.md"
@@ -76,6 +77,10 @@ class Base(unittest.TestCase):
                 return st
             time.sleep(0.2)
         return st
+
+    def audit(self):
+        p = Path(os.environ["AGY_DELEGATE_LOG"])
+        return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
 
     def wt(self, job="j1"):
         return Path(os.environ["AGY_DELEGATE_WORKTREES"]).glob("*/" + job).__next__()
@@ -650,6 +655,58 @@ class TestAsk(Base):
         self.assertEqual(fence_hook.decide(payload, str(self.tmp / "ws"))[0], "allow")
         payload["toolCall"] = {"name": "read_file", "args": {"AbsolutePath": str(self.ctx / "calc.py")}}
         self.assertEqual(fence_hook.decide(payload, str(self.tmp / "ws"), [str(self.ctx)])[0], "allow")
+
+
+class TestAudit(Base):
+    def test_ask_logged_without_text(self):
+        rc, _, err = self.cli("ask", "--prompt", "SECRET question")
+        self.assertEqual(rc, 0, err)
+        (r,) = self.audit()
+        self.assertEqual((r["mode"], r["state"], r["exit"], r["depth"]), ("ask", "ok", 0, 0))
+        self.assertEqual((r["model"], r["prompt_len"]), (agy_job.ASK_MODEL, 15))
+        raw = Path(os.environ["AGY_DELEGATE_LOG"]).read_text()
+        self.assertNotIn("SECRET", raw)
+        self.assertNotIn("All done", raw)
+
+    def test_failed_ask_logged(self):
+        os.environ["FAKE_AGY_MODE"] = "fail"
+        rc, _, _ = self.cli("ask", "--prompt", "q")
+        (r,) = self.audit()
+        self.assertNotEqual(rc, 0)
+        self.assertEqual((r["state"], r["exit"]), ("failed", rc))
+
+    def test_refusal_logged(self):
+        os.environ["DELEGATION_DEPTH"] = "1"
+        rc, _, _ = self.cli("ask", "--prompt", "q")
+        (r,) = self.audit()
+        self.assertEqual((rc, r["state"], r["exit"], r["depth"]), (4, "refused", 4, 1))
+
+    def test_each_job_round_logged_once(self):
+        os.environ["FAKE_AGY_WRITE"] = "x.py=def f():\\n    return 42\\n"
+        self.start()
+        self.assertEqual(self.wait_state()["state"], "done")
+        self.cli("rework", "--repo", str(self.repo), "--job", "j1", "--feedback", "again")
+        self.wait_state()
+        self.cli("gate", "--repo", str(self.repo), "--job", "j1")
+        rs = self.audit()
+        self.assertEqual([(r["mode"], r["job"], r["round"], r["state"], r["depth"]) for r in rs],
+                         [("job", "j1", 1, "ok", 0), ("job", "j1", 2, "ok", 0)])
+        self.assertEqual(rs[0]["changed_files"], ["x.py"])
+
+    def test_stopped_round_logged(self):
+        os.environ["FAKE_AGY_MODE"] = "sleep"
+        self.start()
+        time.sleep(1.5)
+        self.cli("stop", "--repo", str(self.repo), "--job", "j1")
+        self.assertEqual([r["state"] for r in self.audit()], ["stopped"])
+
+    def test_unwritable_log_does_not_lose_answer(self):
+        blocker = self.tmp / "file"
+        blocker.write_text("")
+        os.environ["AGY_DELEGATE_LOG"] = str(blocker / "calls.jsonl")
+        rc, out, err = self.cli("ask", "--prompt", "q")
+        self.assertEqual((rc, out.strip()), (0, "All done."))
+        self.assertIn("cannot write audit log", err)
 
 
 if __name__ == "__main__":

@@ -89,6 +89,9 @@ Give the job, the mode and model **you chose and why** (one line), rounds, gate 
 
 Model ids carry the effort level. Don't pass `--effort`, because agy rejects it. `agy models` lists the ids.
 
+## Audit log
+One JSONL line per `ask`, per finished job round (first or rework) and per depth refusal, in `$AGY_DELEGATE_LOG` (default `~/.local/state/agy-delegate/calls.jsonl`): state, model, duration, tokens, changed file names; hashes and lengths only, never prompt or answer text. A round's line is written when it ends, so a runner killed with SIGKILL leaves none.
+
 ## Safety model (read before loosening anything)
 - Per-job settings are passed with `--settings` and never written to agy's global settings. `--dangerously-skip-permissions` is never used.
 - Headless facts (agy 1.5.16, consumer account, see `tests/e2e.md`): `ask` and jobs pin `--mode auto`. `--mode plan` can read files but auto-denies every command headless, which can end the turn with an empty answer. Print mode **really runs in auto mode**. The `--mode auto is not available ... rollout flag off` warning is printed before silent auth finishes and is wrong; agy's log then shows `jetski_mode_auto`. The script pins `--mode auto` and `status` reports the effective mode from agy's log. In auto mode, unlisted commands run **inside the terminal sandbox** (no network, `.git` read-only, most of `$HOME` hidden), and an LLM monitor reviews each step. `ask` rules are auto-denied, and `deny` rules return an error while agy carries on. `--agy-mode accept-edits` auto-denies every unlisted command headless, which makes it useless here.
