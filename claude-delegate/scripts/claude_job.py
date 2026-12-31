@@ -302,6 +302,8 @@ def build_claude_cmd(binary, model, tools, session=None, context_dirs=None, perm
     cmd = [binary, "-p", "--output-format", "json", "--model", model, "--tools", tools]
     if permission_mode:
         cmd += ["--permission-mode", permission_mode]
+    if "WebSearch" in tools:  # headless: --tools alone offers web tools, but every call is denied
+        cmd += ["--allowedTools", "WebSearch,WebFetch"]
     for ctx in context_dirs or []:
         cmd += ["--add-dir", ctx]
     if session:
